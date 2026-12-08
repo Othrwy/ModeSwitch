@@ -50,6 +50,9 @@ against. They are not the log; what you actually spent the time on is.</p>
   <li><b>Review</b> panel: the last four weeks, all editable, with your projects and
       a tracker chart of credit, one project, or all projects by week, fortnight,
       month or an average day.</li>
+  <li><b>Leave</b> (in Review): book holidays and bank holidays on a year of dots, see
+      what is taken and left and the bonus days earned for booking ahead, and copy
+      the dates to share.</li>
   <li>Docks to the left or right edge of any monitor and keeps that strip to itself.
       Minimises to a thin slider: click the top corner or the very edge of the
       screen.</li>

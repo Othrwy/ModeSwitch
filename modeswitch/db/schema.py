@@ -105,9 +105,28 @@ def init_db() -> None:
                 name        TEXT NOT NULL,
                 UNIQUE (project_id, name)
             );
+
+            -- One booking per "Add holiday": the days chosen together, when they were
+            -- booked, and whether booking ahead earned a bonus day
+            CREATE TABLE IF NOT EXISTS leave_bookings (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                booked_on  TEXT NOT NULL,
+                bonus      INTEGER NOT NULL DEFAULT 0
+            );
+
+            -- A day off: a holiday (from a booking) or a bank holiday. minutes is
+            -- NULL for a full day, or the hours off on a part day
+            CREATE TABLE IF NOT EXISTS leave_days (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                date        TEXT NOT NULL UNIQUE,
+                kind        TEXT NOT NULL DEFAULT 'holiday',
+                minutes     INTEGER,
+                booking_id  INTEGER REFERENCES leave_bookings(id) ON DELETE CASCADE
+            );
         """)
         _add_subtask_columns(conn)
         _add_paid_column(conn)
+        _move_holidays_to_leave(conn)
         _seed_settings(conn)
         _seed_builtin_projects(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -145,6 +164,23 @@ def _add_paid_column(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE projects SET is_paid = counts_as_work")
 
 
+def _move_holidays_to_leave(conn: sqlite3.Connection) -> None:
+    """Days marked with the sun before the leave page existed become full-day
+    holidays, one booking each, booked on the day with no bonus. Runs once; the
+    days table's is_holiday column is no longer read."""
+    if conn.execute("SELECT 1 FROM settings WHERE key = 'leave_moved'").fetchone():
+        return
+    for (date_str,) in conn.execute(
+            "SELECT date FROM days WHERE is_holiday = 1 ORDER BY date").fetchall():
+        if conn.execute("SELECT 1 FROM leave_days WHERE date = ?", (date_str,)).fetchone():
+            continue
+        cur = conn.execute("INSERT INTO leave_bookings (booked_on, bonus) VALUES (?, 0)",
+                           (date_str,))
+        conn.execute("INSERT INTO leave_days (date, kind, booking_id) VALUES (?, 'holiday', ?)",
+                     (date_str, cur.lastrowid))
+    conn.execute("INSERT INTO settings (key, value) VALUES ('leave_moved', '1')")
+
+
 def _seed_settings(conn: sqlite3.Connection) -> None:
     defaults = {
         "working_days": "1,2,3,4",   # Mon=1 … Thu=4
@@ -153,6 +189,9 @@ def _seed_settings(conn: sqlite3.Connection) -> None:
         "lunch_minutes": "60",
         "commute_minutes": "60",
         "day_floor": "05:00",        # power-on events before this are ignored
+        "leave_renewal": "01-01",    # MM-DD the leave year starts
+        "leave_entitlement": "25",   # days a year, before bonus days
+        "leave_bonus_limit": "4",    # most bonus days a year for booking ahead
     }
     for key, value in defaults.items():
         conn.execute(

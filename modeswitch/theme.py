@@ -136,7 +136,7 @@ DARK = {
 }
 
 LIGHT = {
-    "bg": "#f4f4f2", "surface": "#ffffff", "text": "#1f1f1f", "accent": "#2f6fb5",
+    "bg": "#fafafa", "surface": "#ffffff", "text": "#1f1f1f", "accent": "#2f6fb5",
     "credit": "#c96a1b", "debit": "#c0392b",
     "now_line": "#1f1f1f", "node": "#3a3a3a",
     "meeting_past": "#9a9a9a", "meeting_later": "#b23a3a",
@@ -255,14 +255,15 @@ def stylesheet() -> str:
         QLabel[role="muted"] {{ color: {t.muted}; }}
         QLabel[role="faint"] {{ color: {t.faint}; }}
         QLabel[role="strong"] {{ color: {t.text}; }}
-        QLineEdit, QSpinBox, QComboBox, QTimeEdit {{
+        QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QTimeEdit, QDateEdit {{
             background: {t.surface};
             border: 1px solid {t.border};
             border-radius: 4px;
             padding: 3px 6px;
             color: {t.text};
         }}
-        QLineEdit:focus, QSpinBox:focus, QTimeEdit:focus, QComboBox:focus {{
+        QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QTimeEdit:focus,
+        QDateEdit:focus, QComboBox:focus {{
             border: 1px solid {t.accent};
         }}
         /* Styled spin boxes lose their native arrows; type or use the mouse wheel */

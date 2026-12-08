@@ -72,6 +72,26 @@ class Meeting:
 
 
 @dataclass
+class LeaveDay:
+    id: int
+    date: str                  # YYYY-MM-DD
+    kind: str                  # holiday | bank
+    minutes: Optional[int]     # None for a full day
+    booking_id: Optional[int]  # holidays only
+
+    @property
+    def full(self) -> bool:
+        return self.minutes is None
+
+
+@dataclass
+class LeaveBooking:
+    id: int
+    booked_on: str             # YYYY-MM-DD
+    bonus: bool
+
+
+@dataclass
 class TitleRule:
     id: int
     pattern: str             # lower-case text matched anywhere in a title
@@ -281,26 +301,17 @@ def get_first_logged_date() -> Optional[str]:
 
 def get_work_blocks_before(before_date: str) -> list[tuple[str, Optional[int], str, str]]:
     """(date, project_id, start, end) for every work section on days before that date,
-    leaving out holidays."""
+    leaving out days off in full."""
     with get_connection() as conn:
         rows = conn.execute(
             """SELECT d.date, b.project_id, b.start_time, b.end_time
                FROM time_blocks b JOIN days d ON d.id = b.day_id
-               WHERE d.date < ? AND d.is_holiday = 0 AND b.kind = 'work'
+               WHERE d.date < ? AND b.kind = 'work'
+                 AND d.date NOT IN (SELECT date FROM leave_days WHERE minutes IS NULL)
                ORDER BY d.date""",
             (before_date,),
         ).fetchall()
     return [(r["date"], r["project_id"], r["start_time"], r["end_time"]) for r in rows]
-
-
-def get_holidays_before(before_date: str) -> list[str]:
-    """Dates marked as a holiday before that date."""
-    with get_connection() as conn:
-        rows = conn.execute(
-            "SELECT date FROM days WHERE date < ? AND is_holiday = 1 ORDER BY date",
-            (before_date,),
-        ).fetchall()
-    return [r["date"] for r in rows]
 
 
 def get_unfinished_days(before_date: str) -> list[Day]:
@@ -401,6 +412,106 @@ def replace_meetings(date_str: str, meetings: list[Meeting]) -> None:
                VALUES (?, ?, ?, ?, ?)""",
             [(date_str, m.outlook_id, m.title, m.start_time, m.end_time) for m in meetings],
         )
+
+
+# ---------------------------------------------------------------------------
+# Leave helpers: holidays (each from a booking) and bank holidays
+# ---------------------------------------------------------------------------
+
+def _row_to_leave(row: sqlite3.Row) -> LeaveDay:
+    return LeaveDay(id=row["id"], date=row["date"], kind=row["kind"],
+                    minutes=row["minutes"], booking_id=row["booking_id"])
+
+
+def get_leave(date_str: str) -> Optional[LeaveDay]:
+    with get_connection() as conn:
+        row = conn.execute("SELECT * FROM leave_days WHERE date = ?", (date_str,)).fetchone()
+    return _row_to_leave(row) if row else None
+
+
+def get_leave_between(first: str, last: str) -> list[LeaveDay]:
+    """Days off from first to last, both included."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM leave_days WHERE date BETWEEN ? AND ? ORDER BY date",
+            (first, last)).fetchall()
+    return [_row_to_leave(r) for r in rows]
+
+
+def get_leave_before(before_date: str) -> list[LeaveDay]:
+    with get_connection() as conn:
+        rows = conn.execute("SELECT * FROM leave_days WHERE date < ? ORDER BY date",
+                            (before_date,)).fetchall()
+    return [_row_to_leave(r) for r in rows]
+
+
+def get_bookings() -> dict[int, LeaveBooking]:
+    with get_connection() as conn:
+        rows = conn.execute("SELECT * FROM leave_bookings").fetchall()
+    return {r["id"]: LeaveBooking(r["id"], r["booked_on"], bool(r["bonus"])) for r in rows}
+
+
+def add_holiday(dates: list[str], minutes: Optional[int], booked_on: str,
+                bonus: bool) -> int:
+    """Book those days as one holiday. Days already off are left alone."""
+    with get_connection() as conn:
+        cur = conn.execute("INSERT INTO leave_bookings (booked_on, bonus) VALUES (?, ?)",
+                           (booked_on, int(bonus)))
+        booking_id = cur.lastrowid
+        conn.executemany(
+            """INSERT OR IGNORE INTO leave_days (date, kind, minutes, booking_id)
+               VALUES (?, 'holiday', ?, ?)""",
+            [(d, minutes, booking_id) for d in dates])
+    _drop_empty_bookings()
+    return booking_id
+
+
+def add_bank_holidays(dates: list[str]) -> None:
+    """Mark those days as bank holidays. A holiday booked on one is replaced, since
+    the day is off anyway."""
+    with get_connection() as conn:
+        conn.executemany(
+            """INSERT INTO leave_days (date, kind) VALUES (?, 'bank')
+               ON CONFLICT(date) DO UPDATE SET kind = 'bank', minutes = NULL,
+                                               booking_id = NULL""",
+            [(d,) for d in dates])
+    _drop_empty_bookings()
+
+
+def set_leave_minutes(dates: list[str], minutes: Optional[int]) -> None:
+    """Full day (None) or part day, for days already off."""
+    with get_connection() as conn:
+        conn.executemany("UPDATE leave_days SET minutes = ? WHERE date = ?",
+                         [(minutes, d) for d in dates])
+
+
+def remove_leave(dates: list[str]) -> None:
+    with get_connection() as conn:
+        conn.executemany("DELETE FROM leave_days WHERE date = ?", [(d,) for d in dates])
+    _drop_empty_bookings()
+
+
+def set_booking_bonus(booking_id: int, bonus: bool) -> None:
+    with get_connection() as conn:
+        conn.execute("UPDATE leave_bookings SET bonus = ? WHERE id = ?",
+                     (int(bonus), booking_id))
+
+
+def set_booking_booked_on(booking_id: int, booked_on: str) -> None:
+    with get_connection() as conn:
+        conn.execute("UPDATE leave_bookings SET booked_on = ? WHERE id = ?",
+                     (booked_on, booking_id))
+
+
+def delete_booking(booking_id: int) -> None:
+    with get_connection() as conn:
+        conn.execute("DELETE FROM leave_bookings WHERE id = ?", (booking_id,))
+
+
+def _drop_empty_bookings() -> None:
+    with get_connection() as conn:
+        conn.execute("""DELETE FROM leave_bookings WHERE id NOT IN
+                        (SELECT booking_id FROM leave_days WHERE booking_id IS NOT NULL)""")
 
 
 # ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ ModeSwitch logs which project your attention is on through the working day, so y
 - **Smart defaults.** Give a meeting's section a project once, and meetings with that title get it automatically from then on.
 - **Subtasks**, **lunch / commute / work-from-home** toggles, and **Break** projects that do not count as work.
 - **Review panel.** The last four weeks, all editable, with a tracker chart: credit, one project, or all projects by week, fortnight, month or an average day.
+- **Leave.** A year of dots to book holidays (full or part days) and bank holidays, with what is taken and left, bonus days for booking a month ahead, and the dates copied ready to paste into Teams or an email.
 - Docks to any monitor edge and keeps that strip to itself. Minimises to a thin slider.
 
 ## Install

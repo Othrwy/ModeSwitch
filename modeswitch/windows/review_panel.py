@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
     QMessageBox, QGroupBox, QToolButton, QInputDialog, QSizePolicy, QStackedWidget
 )
 
-from modeswitch import days, theme as theme_mod
+from modeswitch import days, leave, theme as theme_mod
 from modeswitch.day_model import WORK, LUNCH, COMMUTE
 from modeswitch.db import models
 from modeswitch.theme import current as theme
@@ -50,7 +50,7 @@ COLUMN_WIDTH = {"full": RIBBON_WIDTH, "narrow": NARROW_WIDTH, "compact": COMPACT
 
 MIX = "mix"   # the tracker's all-projects view
 HOLIDAY = "holiday"          # the all-projects view's series for holidays
-HOLIDAY_COLOR = "#ffd34d"    # the sun button's gold
+HOLIDAY_COLOR = leave.HOLIDAY_COLOR
 PERIODS = [("week", "Week"), ("fortnight", "Fortnight"), ("month", "Month"),
            ("all", "All time")]
 DEFAULT_WEEKS_BACK = 3   # this week, last week (narrow) and two more (slider only)
@@ -172,12 +172,18 @@ class DayColumn(QWidget):
 
     def reload(self) -> None:
         day = models.get_day(self.date_str)
-        holiday = bool(day and day.is_holiday)
+        off = models.get_leave(self.date_str)
+        holiday = bool(off and off.full)     # a part day still has a timeline
         has_blocks = bool(day and models.get_blocks_for_day(day.id))
         show_timeline = has_blocks and not holiday
+        if off:
+            kind = "Bank holiday" if off.kind == leave.BANK else "Holiday"
+            amount = "" if off.full else f" ({leave.fmt_amount(off)})"
+            self._holiday_btn.TIP_ON = f"{kind}{amount} — click to cancel it"
 
         compact = self.density == "compact"
-        self._holiday_btn.setChecked(holiday)
+        self._holiday_btn.setChecked(bool(off))
+        self._holiday_btn._update_tooltip(bool(off))
         self._holiday_btn.setVisible(not compact)
         self._house.setVisible(show_timeline and not compact)
         self._lunch.setVisible(show_timeline and not compact)
@@ -231,8 +237,22 @@ class DayColumn(QWidget):
         self.changed.emit()
 
     def _on_holiday_clicked(self, checked: bool) -> None:
-        day = models.get_or_create_day(self.date_str, wfh=days.default_wfh(self.day_date))
-        models.update_day(day.id, is_holiday=checked)
+        """Off: book the day as a full-day holiday. On: ask before cancelling it."""
+        if checked:
+            booked = date.today()
+            models.add_holiday([self.date_str], None, booked.isoformat(),
+                               leave.earns_bonus(self.day_date, booked))
+        else:
+            off = models.get_leave(self.date_str)
+            kind = "bank holiday" if off and off.kind == leave.BANK else "holiday"
+            reply = QMessageBox.question(
+                self, "Cancel holiday",
+                f"Cancel the {kind} on {self.day_date.strftime('%A %d %B')}?\n"
+                "It becomes a working day again.")
+            if reply != QMessageBox.StandardButton.Yes:
+                self._holiday_btn.setChecked(True)
+                return
+            models.remove_leave([self.date_str])
         self.reload()
         self.changed.emit()
 
@@ -331,6 +351,11 @@ class ReviewPanel(QWidget):
         add.setToolTip("Add a project code that sections can be assigned to")
         add.clicked.connect(self._add_project)
         buttons.addWidget(add)
+        leave_btn = QPushButton("☀ Leave")
+        leave_btn.setToolTip("Holidays and bank holidays: book days off, see what is left"
+                             " and the bonus days earned, and copy the dates to share")
+        leave_btn.clicked.connect(self._open_leave)
+        buttons.addWidget(leave_btn)
         settings = QPushButton("⚙ Settings")
         settings.setToolTip("Theme, working week, hours, lunch, commute and snapping")
         settings.clicked.connect(self._open_settings)
@@ -398,6 +423,14 @@ class ReviewPanel(QWidget):
             width = max(720, min(wanted, area.right() - ribbon_geometry.right()))
             left = ribbon_geometry.right() + 1
         self.setGeometry(left, ribbon_geometry.top(), width, ribbon_geometry.height())
+
+    def _open_leave(self) -> None:
+        from modeswitch.dialogs.leave_dialog import LeaveDialog
+        dialog = LeaveDialog(self)
+        dialog.exec()
+        if dialog.changed:
+            self._reload_all()
+            self.data_changed.emit()   # today may have gained or lost time off
 
     def _open_settings(self) -> None:
         from modeswitch.windows.settings_dialog import SettingsDialog
@@ -604,9 +637,8 @@ class ReviewPanel(QWidget):
         rows = []
         for col in self._columns:
             if not col.has_timeline():
-                day = models.get_day(col.date_str)
                 rows.append(ChartDay(col.day_date, None, None,
-                                     "Holiday" if day and day.is_holiday else "No data"))
+                                     "Holiday" if models.get_leave(col.date_str) else "No data"))
                 continue
             model = col.timeline.model
             if series == "credit":
@@ -637,8 +669,8 @@ class ReviewPanel(QWidget):
 
     def _update_mix(self) -> None:
         """Every paid project's time, totalled by period from every day logged (today
-        left out), or all time as an average day. A holiday on a working day counts as
-        that day's working length."""
+        left out), or all time as an average day. A full day off on a working day counts
+        as that day's working length; a part day as its hours off."""
         period = self._period.currentData() or "week"
         today = date.today()
         projects = {p.id: p for p in models.get_all_projects()}
@@ -651,10 +683,14 @@ class ReviewPanel(QWidget):
             per_project[project_id] = per_project.get(project_id, 0) + to_min(end) - to_min(start)
         working_days = models.get_day_list_setting("working_days")
         holidays = 0
-        for date_str in models.get_holidays_before(today.isoformat()):
-            d = date.fromisoformat(date_str)
+        for off in models.get_leave_before(today.isoformat()):
+            d = date.fromisoformat(off.date)
             if d.isoweekday() in working_days:
-                minutes[d] = {HOLIDAY: days.target_minutes(d)}
+                length = days.base_target_minutes(d)
+                if off.full:
+                    minutes[d] = {HOLIDAY: length}
+                else:
+                    minutes.setdefault(d, {})[HOLIDAY] = min(off.minutes, length)
                 holidays += 1
 
         this_monday = today - timedelta(days=today.weekday())

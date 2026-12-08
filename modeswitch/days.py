@@ -24,6 +24,18 @@ DEFAULT_KIND_COLORS = {"lunch": "#FFA500", "commute": "#808080"}
 
 
 def target_minutes(day_date: Optional[date] = None) -> int:
+    """The minutes to work that day: its length, less any leave on it. A day off in
+    full has nothing to work, so any time logged on it is credit."""
+    base = base_target_minutes(day_date)
+    if day_date is None:
+        return base
+    leave = models.get_leave(day_date.isoformat())
+    if leave is None:
+        return base
+    return 0 if leave.full else max(0, base - leave.minutes)
+
+
+def base_target_minutes(day_date: Optional[date] = None) -> int:
     """The nominal working day: one length for every day, or set per weekday."""
     default = models.get_int_setting("target_minutes", 480)
     if day_date is None or models.get_setting("target_same", "1") == "1":

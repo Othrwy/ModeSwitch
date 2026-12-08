@@ -53,8 +53,8 @@ class _IconButton(QToolButton):
 
 class SunButton(_IconButton):
     ON_BG = QColor("#6b5214")
-    TIP_ON = "Holiday — click to make it a working day"
-    TIP_OFF = "Mark as holiday"
+    TIP_ON = "Holiday — click to cancel it"
+    TIP_OFF = "Book this day as a full-day holiday"
 
     def paint_icon(self, p, w, h, on):
         color = QColor("#ffd34d") if on else off_fg()
