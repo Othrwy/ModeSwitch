@@ -1,11 +1,9 @@
 """
 Small checkable buttons with a painted icon, in the same style as HouseButton:
-  • SunButton      — the day is a holiday
   • SandwichButton — the day has a lunch break
+  • BriefcaseButton — the day counts as at least a full day (travel, a works do)
 """
 from __future__ import annotations
-
-import math
 
 from PyQt6.QtCore import Qt, QPointF, QRectF
 from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF
@@ -51,24 +49,6 @@ class _IconButton(QToolButton):
         raise NotImplementedError
 
 
-class SunButton(_IconButton):
-    ON_BG = QColor("#6b5214")
-    TIP_ON = "Holiday — click to cancel it"
-    TIP_OFF = "Book this day as a full-day holiday"
-
-    def paint_icon(self, p, w, h, on):
-        color = QColor("#ffd34d") if on else off_fg()
-        cx, cy = w / 2, h / 2
-        p.setPen(QPen(color, max(1.0, w / 14), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        for k in range(8):
-            a = k * math.pi / 4
-            p.drawLine(QPointF(cx + math.cos(a) * w * 0.27, cy + math.sin(a) * h * 0.27),
-                       QPointF(cx + math.cos(a) * w * 0.40, cy + math.sin(a) * h * 0.40))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(color)
-        p.drawEllipse(QPointF(cx, cy), w * 0.18, h * 0.18)
-
-
 class SandwichButton(_IconButton):
     ON_BG = QColor("#5a3d1e")
     TIP_ON = TIP_OFF = "Lunch Toggle"
@@ -98,3 +78,29 @@ class SandwichButton(_IconButton):
         p.drawRoundedRect(QRectF(w * 0.52, h * 0.56, w * 0.36, h * 0.12), h * 0.06, h * 0.06)
         p.setBrush(crust)        # bottom slice
         p.drawRoundedRect(QRectF(w * 0.14, h * 0.66, w * 0.72, h * 0.12), h * 0.05, h * 0.05)
+
+
+class BriefcaseButton(_IconButton):
+    ON_BG = QColor("#4a3320")
+    TIP_ON = ("Full day (travel or a works do): counts as at least a full day, "
+              "so time stuck travelling never puts you in debit. Click to make it a normal day")
+    TIP_OFF = ("Count as a full day: for work travel or a works do. The day counts as at "
+               "least its full length; real work past that still earns credit")
+
+    def paint_icon(self, p, w, h, on):
+        leather = QColor("#c8874a") if on else off_fg()
+        trim = QColor("#7a4b24") if on else off_fg().darker(130)
+        clasp = QColor("#ffd34d") if on else off_fg().lighter(130)
+        # Handle: an open loop above the case
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(trim, max(1.2, w / 13)))
+        p.drawRoundedRect(QRectF(w * 0.37, h * 0.20, w * 0.26, h * 0.17), w * 0.05, w * 0.05)
+        # Body
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(leather)
+        p.drawRoundedRect(QRectF(w * 0.14, h * 0.32, w * 0.72, h * 0.48), w * 0.08, w * 0.08)
+        # Seam across the middle, and the clasp on it
+        p.setBrush(trim)
+        p.drawRect(QRectF(w * 0.14, h * 0.50, w * 0.72, max(1.0, h * 0.05)))
+        p.setBrush(clasp)
+        p.drawRoundedRect(QRectF(w * 0.44, h * 0.46, w * 0.12, h * 0.13), w * 0.02, w * 0.02)

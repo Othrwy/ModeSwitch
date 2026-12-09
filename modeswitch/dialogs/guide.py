@@ -47,6 +47,8 @@ against. They are not the log; what you actually spent the time on is.</p>
   <li><b>Subtasks</b> under each project, for finer detail.</li>
   <li><b>Lunch, commute and work from home</b> toggles, and Break projects that do not
       count as work.</li>
+  <li><b>Full day</b> (the briefcase) for work travel or a works do: the day counts as
+      at least a full day, so hours stuck travelling never put you in debit.</li>
   <li><b>Review</b> panel: the last four weeks, all editable, with your projects and
       a tracker chart of credit, one project, or all projects by week, fortnight,
       month or an average day.</li>

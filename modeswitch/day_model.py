@@ -54,9 +54,11 @@ def build_default_day(start: int, wfh: bool, lunch_mins: int = 60,
 
 
 class DayModel:
-    def __init__(self, sections: list[Section], off_projects: frozenset[int] = frozenset()):
+    def __init__(self, sections: list[Section], off_projects: frozenset[int] = frozenset(),
+                 full_day: bool = False):
         self.sections = sections
         self.off_projects = off_projects   # projects that do not count as work (Break)
+        self.full_day = full_day           # travel or a works do: at least a full day
 
     # ------------------------------------------------------------------
     # Lookups
@@ -111,8 +113,18 @@ class DayModel:
                   if i != last and self._is_off(s))
         return self.work_start + target_mins + off
 
+    def counted_minutes(self, target_mins: int) -> int:
+        """Time worked as it counts toward credit. A full day (travel, a works do)
+        counts as at least the day's length; real work past it still earns credit."""
+        worked = self.worked_minutes()
+        return max(worked, target_mins) if self.full_day else worked
+
+    def topped_up_minutes(self, target_mins: int) -> int:
+        """How much a full day adds on top of the time worked."""
+        return self.counted_minutes(target_mins) - self.worked_minutes()
+
     def credit(self, target_mins: int) -> int:
-        return self.worked_minutes() - target_mins
+        return self.counted_minutes(target_mins) - target_mins
 
     def summary(self) -> list[tuple[Optional[int], Optional[int], int]]:
         """(project_id, subtask_id, minutes) per project-and-subtask pair, longest first."""

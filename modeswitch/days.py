@@ -72,7 +72,7 @@ def load_model(day: Day) -> DayModel:
                 project_id=b.project_id, subtask_id=b.subtask_id,
                 title=b.title, title_manual=b.title_manual)
         for b in blocks
-    ], off_projects())
+    ], off_projects(), full_day=day.full_day)
 
 
 def load_meetings(date_str: str) -> list[tuple[int, int, str]]:

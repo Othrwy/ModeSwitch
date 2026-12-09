@@ -37,7 +37,7 @@ from modeswitch.system_times import first_on_time
 from modeswitch.timeutil import fmt_duration, fmt_signed, now_min, to_hhmm
 from modeswitch.widgets.day_timeline import DayTimeline, RIBBON_WIDTH, COMPACT_WIDTH
 from modeswitch.widgets.house_button import HouseButton
-from modeswitch.widgets.icon_buttons import SandwichButton
+from modeswitch.widgets.icon_buttons import BriefcaseButton, SandwichButton
 
 
 def summary_text(timeline: DayTimeline, subtasks: bool = True) -> str:
@@ -122,13 +122,17 @@ class RibbonWindow(QWidget):
         self._header.setToolTip("Drag to move to another edge or monitor")
         self._header.installEventFilter(self)
         header = QHBoxLayout(self._header)
-        header.setContentsMargins(6, 0, 6, 0)
-        self._house = HouseButton()
+        header.setContentsMargins(5, 0, 5, 0)
+        header.setSpacing(3)
+        self._house = HouseButton(size=22)
         self._house.toggled.connect(self._on_house_toggled)
         header.addWidget(self._house)
-        self._lunch = SandwichButton()
+        self._lunch = SandwichButton(size=22)
         self._lunch.toggled.connect(lambda on: self.timeline.set_lunch(on))
         header.addWidget(self._lunch)
+        self._full_day = BriefcaseButton(size=22)
+        self._full_day.toggled.connect(lambda on: self.timeline.set_full_day(on))
+        header.addWidget(self._full_day)
         self._date_label = QLabel()
         self._date_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self._date_label.setProperty("role", "muted")
@@ -361,14 +365,16 @@ class RibbonWindow(QWidget):
             or to_hhmm(now_min())
         day = days.ensure_day(self._today, start=start, in_source="detected")
 
-        self._date_label.setText(today.strftime("%a %d %b"))
+        self._date_label.setText(today.strftime("%a %d"))
+        self._date_label.setToolTip(today.strftime("%A %d %B %Y"))
         self.timeline.load(day)
         self._sync_header_buttons()
         self._refresh_readouts()
 
     def _sync_header_buttons(self) -> None:
         for button, checked in ((self._house, self.timeline.day.wfh),
-                                (self._lunch, self.timeline.model.has_lunch())):
+                                (self._lunch, self.timeline.model.has_lunch()),
+                                (self._full_day, self.timeline.day.full_day)):
             button.blockSignals(True)
             button.setChecked(checked)
             button.blockSignals(False)
@@ -391,7 +397,10 @@ class RibbonWindow(QWidget):
         left = model.work_end - now_min()
         following = day.out_source in ("computed", "manual")
         credit = model.credit(self.timeline.target())
-        if following and left > 0:
+        if model.full_day and credit <= 0:
+            # Travel or a works do: already a full day, whatever the clock says
+            text, color = "full day", theme.credit
+        elif following and left > 0:
             text, color = f"time left: {fmt_duration(left)}", theme.muted
         elif following and credit >= 0:
             # The end is following the clock, so this grows as you work
@@ -416,7 +425,11 @@ class RibbonWindow(QWidget):
     # ------------------------------------------------------------------
     def _toggle_review(self) -> None:
         if self._review and self._review.isVisible():
-            self._review.hide()
+            if self._review.maybe_covered:
+                # Another window may be in front of it: bring it back rather than close
+                self._review.bring_forward()
+            else:
+                self._review.hide()
         else:
             self.show_review()
         self._review_btn.setChecked(bool(self._review and self._review.isVisible()))
@@ -431,8 +444,7 @@ class RibbonWindow(QWidget):
         self._review.reset_view()
         self._review.place_beside(self.geometry(), self.dock_screen(), self.dock_edge())
         self._review.refresh()
-        self._review.show()
-        self._review.raise_()
+        self._review.bring_forward()
         self._review_btn.setChecked(True)
 
     def on_meetings_synced(self, changed: list[str]) -> None:

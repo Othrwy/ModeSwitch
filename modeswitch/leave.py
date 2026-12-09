@@ -18,7 +18,7 @@ from modeswitch.db import models
 from modeswitch.db.models import LeaveDay
 
 HOLIDAY, BANK = "holiday", "bank"
-HOLIDAY_COLOR = "#ffd34d"   # the sun button's gold
+HOLIDAY_COLOR = "#ffd34d"   # gold
 BANK_COLOR = "#b8860b"      # a darker gold
 
 

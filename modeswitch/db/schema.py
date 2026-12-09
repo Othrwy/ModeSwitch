@@ -126,6 +126,7 @@ def init_db() -> None:
         """)
         _add_subtask_columns(conn)
         _add_paid_column(conn)
+        _add_full_day_column(conn)
         _move_holidays_to_leave(conn)
         _seed_settings(conn)
         _seed_builtin_projects(conn)
@@ -162,6 +163,14 @@ def _add_paid_column(conn: sqlite3.Connection) -> None:
     if "is_paid" not in columns:
         conn.execute("ALTER TABLE projects ADD COLUMN is_paid INTEGER NOT NULL DEFAULT 1")
         conn.execute("UPDATE projects SET is_paid = counts_as_work")
+
+
+def _add_full_day_column(conn: sqlite3.Connection) -> None:
+    """A day marked with the briefcase (work travel, a works do) counts as at least a
+    full day, so long travel never leaves Patrick owing time."""
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(days)")}
+    if "full_day" not in columns:
+        conn.execute("ALTER TABLE days ADD COLUMN full_day INTEGER NOT NULL DEFAULT 0")
 
 
 def _move_holidays_to_leave(conn: sqlite3.Connection) -> None:
