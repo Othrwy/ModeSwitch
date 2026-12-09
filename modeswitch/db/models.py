@@ -46,6 +46,7 @@ class Day:
     wfh: bool
     last_seen: Optional[str]  # HH:MM — last heartbeat while the app was running
     is_holiday: bool
+    full_day: bool = False   # briefcase: counts as at least a full day
 
 
 @dataclass
@@ -270,6 +271,7 @@ def _row_to_day(row: sqlite3.Row) -> Day:
         wfh=bool(row["wfh"]),
         last_seen=row["last_seen"],
         is_holiday=bool(row["is_holiday"]),
+        full_day=bool(row["full_day"]),
     )
 
 
@@ -314,6 +316,14 @@ def get_work_blocks_before(before_date: str) -> list[tuple[str, Optional[int], s
     return [(r["date"], r["project_id"], r["start_time"], r["end_time"]) for r in rows]
 
 
+def get_full_days_before(before_date: str) -> list[Day]:
+    """Days marked as counting as a full day (briefcase), before that date."""
+    with get_connection() as conn:
+        rows = conn.execute("SELECT * FROM days WHERE date < ? AND full_day = 1 ORDER BY date",
+                            (before_date,)).fetchall()
+    return [_row_to_day(r) for r in rows]
+
+
 def get_unfinished_days(before_date: str) -> list[Day]:
     """Earlier days whose end time was never set by hand or detected."""
     with get_connection() as conn:
@@ -327,7 +337,8 @@ def get_unfinished_days(before_date: str) -> list[Day]:
 
 def update_day(day_id: int, *, in_time: str = None, out_time: str = None,
                in_source: str = None, out_source: str = None, wfh: bool = None,
-               last_seen: str = None, is_holiday: bool = None) -> None:
+               last_seen: str = None, is_holiday: bool = None,
+               full_day: bool = None) -> None:
     fields, values = [], []
     if in_time is not None:
         fields.append("in_time = ?"); values.append(in_time)
@@ -343,6 +354,8 @@ def update_day(day_id: int, *, in_time: str = None, out_time: str = None,
         fields.append("last_seen = ?"); values.append(last_seen)
     if is_holiday is not None:
         fields.append("is_holiday = ?"); values.append(int(is_holiday))
+    if full_day is not None:
+        fields.append("full_day = ?"); values.append(int(full_day))
     if not fields:
         return
     values.append(day_id)

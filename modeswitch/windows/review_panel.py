@@ -16,12 +16,13 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from PyQt6.QtCore import Qt, QRect, QTimer, pyqtSignal
+from PyQt6.QtCore import Qt, QEvent, QRect, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QScreen
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
     QScrollArea, QTableWidget, QTableWidgetItem, QHeaderView, QComboBox,
-    QMessageBox, QGroupBox, QToolButton, QInputDialog, QSizePolicy, QStackedWidget
+    QMessageBox, QGroupBox, QToolButton, QInputDialog, QSizePolicy, QStackedWidget,
+    QApplication
 )
 
 from modeswitch import days, leave, theme as theme_mod
@@ -35,7 +36,7 @@ from modeswitch.widgets.day_timeline import (
     DayTimeline, RIBBON_WIDTH, NARROW_WIDTH, COMPACT_WIDTH,
 )
 from modeswitch.widgets.house_button import HouseButton
-from modeswitch.widgets.icon_buttons import SandwichButton, SunButton
+from modeswitch.widgets.icon_buttons import BriefcaseButton, SandwichButton
 from modeswitch.windows.ribbon import summary_text
 
 TABLES_HEIGHT = 250
@@ -121,15 +122,15 @@ class DayColumn(QWidget):
         self._lunch = SandwichButton(size=icon)
         self._lunch.toggled.connect(lambda on: self.timeline.set_lunch(on))
         header.addWidget(self._lunch)
+        self._full_day = BriefcaseButton(size=icon)
+        self._full_day.toggled.connect(lambda on: self.timeline.set_full_day(on))
+        header.addWidget(self._full_day)
         label = QLabel(day_date.strftime({"full": "%a %d %b", "narrow": "%a %d"}.get(density, "%d")))
         label.setToolTip(day_date.strftime("%A %d %B"))
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         label.setProperty("role", "muted")
         label.setStyleSheet(f"font-size: {11 if full else 10}px;")
         header.addWidget(label, stretch=1)
-        self._holiday_btn = SunButton(size=icon)
-        self._holiday_btn.clicked.connect(self._on_holiday_clicked)
-        header.addWidget(self._holiday_btn)
         root.addWidget(header_box)
 
         self.timeline = DayTimeline()
@@ -170,36 +171,53 @@ class DayColumn(QWidget):
     def has_timeline(self) -> bool:
         return self.timeline.isVisibleTo(self)
 
+    def has_log(self) -> bool:
+        """A timeline with sections, not just a day off."""
+        return self.has_timeline() and bool(self.timeline.model and self.timeline.model.sections)
+
+    def _leave_bands(self, off) -> list[tuple[int, int, str, str]]:
+        """Time off as a yellow fill. A full day fills the usual working day from the
+        usual start; a part day sits beside the time logged, before it if work started
+        after midday, otherwise after it."""
+        if off is None:
+            return []
+        label = "Bank holiday" if off.kind == leave.BANK else "Holiday"
+        colour = leave.BANK_COLOR if off.kind == leave.BANK else leave.HOLIDAY_COLOR
+        if off.full:
+            start = to_min(days.DEFAULT_START)
+            return [(start, start + days.base_target_minutes(self.day_date), label, colour)]
+        model = self.timeline.model
+        if not model or not model.sections:
+            return []
+        if model.work_start >= 12 * 60:
+            return [(model.work_start - off.minutes, model.work_start, label, colour)]
+        return [(model.work_end, model.work_end + off.minutes, label, colour)]
+
     def reload(self) -> None:
         day = models.get_day(self.date_str)
         off = models.get_leave(self.date_str)
-        holiday = bool(off and off.full)     # a part day still has a timeline
-        has_blocks = bool(day and models.get_blocks_for_day(day.id))
-        show_timeline = has_blocks and not holiday
-        if off:
-            kind = "Bank holiday" if off.kind == leave.BANK else "Holiday"
-            amount = "" if off.full else f" ({leave.fmt_amount(off)})"
-            self._holiday_btn.TIP_ON = f"{kind}{amount} — click to cancel it"
+        full_off = bool(off and off.full)
+        # A full day off shows only as a yellow fill, as before anything logged on it
+        # was hidden; a part day off with nothing logged still offers Add day
+        has_blocks = bool(day and models.get_blocks_for_day(day.id)) and not full_off
+        show_timeline = has_blocks or full_off
 
         compact = self.density == "compact"
-        self._holiday_btn.setChecked(bool(off))
-        self._holiday_btn._update_tooltip(bool(off))
-        self._holiday_btn.setVisible(not compact)
-        self._house.setVisible(show_timeline and not compact)
-        self._lunch.setVisible(show_timeline and not compact)
+        for button in (self._house, self._lunch, self._full_day):
+            button.setVisible(has_blocks and not compact)
         self.timeline.setVisible(show_timeline)
         self._placeholder.setVisible(not show_timeline)
-        if compact:
-            self._placeholder_label.setText("☀" if holiday else "")
-            self._placeholder.setToolTip("Holiday" if holiday else "No data")
-        else:
-            self._placeholder_label.setText("Holiday" if holiday else "No data")
-        self._add_btn.setVisible(not holiday and not compact)
+        if not compact:
+            self._placeholder_label.setText("No data")
+        self._placeholder.setToolTip("No data")
+        self._add_btn.setVisible(not compact)
 
-        if show_timeline:
+        if has_blocks:
             self.timeline.load(day)
+            self.timeline.set_leave_bands(self._leave_bands(off))
             model = self.timeline.model
-            for button, checked in ((self._house, day.wfh), (self._lunch, model.has_lunch())):
+            for button, checked in ((self._house, day.wfh), (self._lunch, model.has_lunch()),
+                                    (self._full_day, day.full_day)):
                 button.blockSignals(True)
                 button.setChecked(checked)
                 button.blockSignals(False)
@@ -207,13 +225,21 @@ class DayColumn(QWidget):
                 self._totals.setText("")
                 self._summary.setText("")
                 return
-            credit = model.credit(self.timeline.target())
+            target = self.timeline.target()
+            credit = model.credit(target)
             color = theme.credit if credit >= 0 else theme.debit
             self._totals.setText(
-                f"{fmt_duration(model.worked_minutes())}  "
+                f"{fmt_duration(model.counted_minutes(target))}  "
                 f"<span style='color:{color}'>{fmt_signed(credit)}</span>")
+            topped = model.topped_up_minutes(target)
+            self._totals.setToolTip(
+                f"{fmt_duration(model.worked_minutes())} worked, counted as a full day"
+                if topped else "")
             self._summary.setText(summary_text(self.timeline, subtasks=self.density == "full"))
         else:
+            if full_off:
+                self.timeline.show_leave_only(self._leave_bands(off))
+            self._totals.setToolTip("")
             self._totals.setText("" if compact else "-")
             self._summary.setText("")
 
@@ -236,26 +262,6 @@ class DayColumn(QWidget):
         self.reload()
         self.changed.emit()
 
-    def _on_holiday_clicked(self, checked: bool) -> None:
-        """Off: book the day as a full-day holiday. On: ask before cancelling it."""
-        if checked:
-            booked = date.today()
-            models.add_holiday([self.date_str], None, booked.isoformat(),
-                               leave.earns_bonus(self.day_date, booked))
-        else:
-            off = models.get_leave(self.date_str)
-            kind = "bank holiday" if off and off.kind == leave.BANK else "holiday"
-            reply = QMessageBox.question(
-                self, "Cancel holiday",
-                f"Cancel the {kind} on {self.day_date.strftime('%A %d %B')}?\n"
-                "It becomes a working day again.")
-            if reply != QMessageBox.StandardButton.Yes:
-                self._holiday_btn.setChecked(True)
-                return
-            models.remove_leave([self.date_str])
-        self.reload()
-        self.changed.emit()
-
 
 class ReviewPanel(QWidget):
     data_changed = pyqtSignal()   # a day or project was edited here
@@ -263,9 +269,12 @@ class ReviewPanel(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("ModeSwitch - Review")
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint
-                            | Qt.WindowType.WindowStaysOnTopHint
-                            | Qt.WindowType.Tool)
+        # Not stay-on-top: clicking another window brings that window in front (V1a)
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool)
+        # Set when another app is clicked, so the Review button raises a covered
+        # panel instead of closing it
+        self.maybe_covered = False
+        QApplication.instance().applicationStateChanged.connect(self._on_app_state)
         self._weeks_back = DEFAULT_WEEKS_BACK
         self._narrow_back = 1      # which week (counting back from the newest) is narrow
         self._columns: list[DayColumn] = []
@@ -401,6 +410,21 @@ class ReviewPanel(QWidget):
         self._charts.addWidget(self._mix)
         vbox.addWidget(self._charts, stretch=1)
         return group
+
+    def _on_app_state(self, state) -> None:
+        if state != Qt.ApplicationState.ApplicationActive:
+            self.maybe_covered = True
+
+    def changeEvent(self, event) -> None:
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self.maybe_covered = False
+        super().changeEvent(event)
+
+    def bring_forward(self) -> None:
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self.maybe_covered = False
 
     def reset_view(self) -> None:
         """Back to the default weeks, as when the panel is opened."""
@@ -543,12 +567,14 @@ class ReviewPanel(QWidget):
         height = max((c.summary_height() for c in self._columns), default=0)
         for col in self._columns:
             col.set_summary_height(height)
-        models_ = [c.timeline.model for c in self._columns
-                   if c.has_timeline() and c.timeline.model and c.timeline.model.sections]
-        if not models_:
+        spans = [(c.timeline.model.sections[0].start, c.timeline.model.sections[-1].end)
+                 for c in self._columns if c.has_log()]
+        spans += [(b[0], b[1]) for c in self._columns if c.has_timeline()
+                  for b in c.timeline.leave_bands]
+        if not spans:
             return
-        start = min(m.sections[0].start for m in models_)
-        end = max(m.sections[-1].end for m in models_)
+        start = min(s for s, _ in spans)
+        end = max(e for _, e in spans)
         for col in self._columns:
             col.timeline.set_range(start, end)
 
@@ -578,12 +604,13 @@ class ReviewPanel(QWidget):
         chosen = models.get_setting("chart_series", "credit")
         self._series.blockSignals(True)
         self._series.clear()
-        self._series.addItem("Credit", "credit")
-        self._series.addItem("Lunch", LUNCH)
-        self._series.addItem("Commute", COMMUTE)
-        self._series.addItem("All projects", MIX)
-        for proj in models.get_all_projects():
-            self._series.addItem(f"{proj.code}  {proj.name}", f"p:{proj.id}")
+        # The overall views first, then each project, both in alphabetical order
+        views = [("All projects", MIX), ("Commute", COMMUTE), ("Credit", "credit"),
+                 ("Lunch", LUNCH)]
+        projects = sorted(((f"{p.code}  {p.name}", f"p:{p.id}") for p in models.get_all_projects()),
+                          key=lambda item: item[0].casefold())
+        for label, key in views + projects:
+            self._series.addItem(label, key)
         index = self._series.findData(chosen)
         self._series.setCurrentIndex(index if index >= 0 else 0)
         self._series.blockSignals(False)
@@ -636,13 +663,14 @@ class ReviewPanel(QWidget):
 
         rows = []
         for col in self._columns:
-            if not col.has_timeline():
+            if not col.has_log():
                 rows.append(ChartDay(col.day_date, None, None,
                                      "Holiday" if models.get_leave(col.date_str) else "No data"))
                 continue
             model = col.timeline.model
             if series == "credit":
-                rows.append(ChartDay(col.day_date, model.worked_minutes(), col.timeline.target()))
+                target = col.timeline.target()
+                rows.append(ChartDay(col.day_date, model.counted_minutes(target), target))
             elif series in (LUNCH, COMMUTE):
                 mins = sum(s.duration for s in model.sections if s.kind == series)
                 rows.append(ChartDay(col.day_date, mins,
@@ -670,7 +698,8 @@ class ReviewPanel(QWidget):
     def _update_mix(self) -> None:
         """Every paid project's time, totalled by period from every day logged (today
         left out), or all time as an average day. A full day off on a working day counts
-        as that day's working length; a part day as its hours off."""
+        as that day's working length; a part day as its hours off. A full day (briefcase)
+        short of its length is topped up with OW."""
         period = self._period.currentData() or "week"
         today = date.today()
         projects = {p.id: p for p in models.get_all_projects()}
@@ -681,6 +710,18 @@ class ReviewPanel(QWidget):
                 continue
             per_project = minutes.setdefault(date.fromisoformat(date_str), {})
             per_project[project_id] = per_project.get(project_id, 0) + to_min(end) - to_min(start)
+        # A full day (travel, a works do) tops up to the day's length; the time it adds
+        # is counted as OW, the code for work not on a particular project
+        ow = next((p.id for p in projects.values() if p.code == "OW"), None)
+        for day in models.get_full_days_before(today.isoformat()):
+            model = days.load_model(day)
+            if not model.sections:
+                continue
+            d = date.fromisoformat(day.date)
+            topped = model.topped_up_minutes(days.target_minutes(d))
+            if topped > 0:
+                per_project = minutes.setdefault(d, {})
+                per_project[ow] = per_project.get(ow, 0) + topped
         working_days = models.get_day_list_setting("working_days")
         holidays = 0
         for off in models.get_leave_before(today.isoformat()):

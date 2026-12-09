@@ -749,6 +749,7 @@ class LeaveDialog(QDialog):
                 tick.setFlags(Qt.ItemFlag.ItemIsEnabled)
             t.setItem(row, 2, tick)
             delete = QPushButton("✕")
+            delete.setStyleSheet("QPushButton:hover { color: #a01010; }")
             if view == "booked" and booking:
                 delete.setToolTip("Cancel this holiday")
                 delete.clicked.connect(lambda _, b=booking, d=line.dates: self._delete_booking(b, d))

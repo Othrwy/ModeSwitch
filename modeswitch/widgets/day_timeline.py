@@ -103,6 +103,8 @@ class DayTimeline(QWidget):
         self.node_snap = 5             # grid step for nodes, minutes
         self.meeting_snap = 5          # a dragged node jumps to a meeting edge this close
 
+        # Time off drawn behind everything: (start, end, label, colour). Review only
+        self.leave_bands: list[tuple[int, int, str, str]] = []
         self._fixed_range: Optional[tuple[int, int]] = None
         self._frozen_range: Optional[tuple[int, int]] = None
         self._drag: Optional[dict] = None
@@ -152,6 +154,19 @@ class DayTimeline(QWidget):
                 days.save_model(self.day, self.model)
         self._on_clock()
         self.update()
+
+    def set_leave_bands(self, bands: list[tuple[int, int, str, str]]) -> None:
+        self.leave_bands = bands
+        self.update()
+
+    def show_leave_only(self, bands: list[tuple[int, int, str, str]]) -> None:
+        """A day off with nothing logged: just the time off, read-only."""
+        self._close_editor(commit=False)
+        self._drag = None
+        self.day = None
+        self.model = DayModel([])
+        self.meetings = []
+        self.set_leave_bands(bands)
 
     def _load_projects(self) -> None:
         self.projects = {p.id: p for p in models.get_all_projects()}
@@ -229,6 +244,17 @@ class DayTimeline(QWidget):
         self.day.wfh = wfh
         self.model.set_wfh(wfh, models.get_int_setting("commute_minutes", 60))
         self._commit()
+
+    def set_full_day(self, on: bool) -> None:
+        """Briefcase: the day counts as at least its full length (travel, a works do).
+        Only the credit changes; the sections stay as logged."""
+        if not self.day or self.day.full_day == on:
+            return
+        self.day.full_day = on
+        self.model.full_day = on
+        models.update_day(self.day.id, full_day=on)
+        self.update()
+        self.changed.emit()
 
     def set_end_now(self) -> None:
         """Record leaving now as the end of the day."""
@@ -321,6 +347,11 @@ class DayTimeline(QWidget):
         if self._fixed_range:
             return self._fixed_range
         s = self.model.sections
+        if not s:
+            if self.leave_bands:
+                return (min(b[0] for b in self.leave_bands),
+                        max(b[1] for b in self.leave_bands) + END_BUFFER)
+            return 8 * 60, 17 * 60
         end = s[-1].end
         if self._is_today():
             end = max(end, now_min(), self.target_mark() or 0)
@@ -367,6 +398,8 @@ class DayTimeline(QWidget):
     def paintEvent(self, event):
         # No background fill: whatever is behind shows through (week shading in review)
         p = QPainter(self)
+        if self.model and self.leave_bands:
+            self._paint_leave(p)
         if not self.model or not self.model.sections:
             p.end()
             return
@@ -379,6 +412,29 @@ class DayTimeline(QWidget):
         self._paint_nodes(p)
         self._paint_hover_title(p)
         p.end()
+
+    def _paint_leave(self, p: QPainter) -> None:
+        """Time off as a yellow fill across the column, under meetings and sections."""
+        r0, r1 = self._range()
+        for start, end, label, colour in self.leave_bands:
+            if end <= r0 or start >= r1:
+                continue
+            y1, y2 = self._y(max(start, r0)), self._y(min(end, r1))
+            fill = QColor(colour)
+            fill.setAlpha(90 if theme.name != "light" else 120)
+            p.fillRect(QRect(0, y1, self.width(), y2 - y1), fill)
+            if self._compact or y2 - y1 < 20:
+                continue
+            text_colour = QColor(colour)
+            text_colour = text_colour.darker(170) if theme.name == "light" else text_colour
+            p.setFont(self._bold)
+            p.setPen(text_colour)
+            p.drawText(QRect(0, y1 + 6, self.width(), 16),
+                       int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop), label)
+
+    def _leave_at(self, y: float) -> Optional[tuple[int, int, str, str]]:
+        t = self._t(y)
+        return next((b for b in self.leave_bands if b[0] <= t < b[1]), None)
 
     def _meeting_colors(self, start: int, end: int) -> tuple[QColor, QColor]:
         """(fill, edge) for a meeting: grey once over, red later, pulsing when soon."""
@@ -923,7 +979,8 @@ class DayTimeline(QWidget):
         super().leaveEvent(event)
 
     def event(self, e):
-        if e.type() == QEvent.Type.ToolTip and self.model and self.model.sections:
+        if e.type() == QEvent.Type.ToolTip and self.model and (self.model.sections
+                                                               or self.leave_bands):
             text = self._tooltip_at(e.pos().x(), e.pos().y())
             if text:
                 QToolTip.showText(e.globalPos(), text, self)
@@ -935,7 +992,11 @@ class DayTimeline(QWidget):
     def _tooltip_at(self, x: int, y: int) -> str:
         """Times, project and subtask. Titles only on the inner half, and only when
         compact or narrow; at full width they are drawn in place by _paint_hover_title.
-        Over the end node or the target mark, what they are."""
+        Over the end node or the target mark, what they are. Over time off, the leave."""
+        band = self._leave_at(y)
+        band_tip = f"{band[2]}: {fmt_duration(band[1] - band[0])}" if band else ""
+        if not self.model.sections:
+            return band_tip
         if self._is_locked_end(self.model.work_end_node()) \
                 and abs(y - self._y(self.model.work_end)) <= NODE_HIT:
             return self._lock_tip()
@@ -945,7 +1006,7 @@ class DayTimeline(QWidget):
                     "Drag the end of day here to lock it to the mark again")
         i = self._section_at(y)
         if i is None:
-            return ""
+            return band_tip
         show_titles = (self._compact or self._narrow) and self._inner_side(x)
         s = self.model.sections[i]
         lines = [f"{to_hhmm(s.start)} – {to_hhmm(s.end)}  ({fmt_duration(s.duration)})"]

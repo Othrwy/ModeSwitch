@@ -1,6 +1,6 @@
 # ModeSwitch — Specification
 
-**Status:** v2 ribbon, timeline and review panel built (2026-10-13). Minimise, per-day project totals in review, and autostart added (2026-10-20). Ribbon reserves its screen space and can be dragged to any monitor edge (2026-10-21). Outlook sync working through classic Outlook (2026-10-22); Microsoft Graph route built but waiting on IT admin consent. Themes, fuller Settings and a multi-purpose tracker chart added (2026-10-27). End of day locked to the 8h mark, with a hollow node marking the mark, and Break projects that count like lunch (2026-11-02). Autostart on wake and unlock (2026-11-03). Minimise from the screen corner and edge; tracker bar view and all-projects view; overlapping meetings, Connect to Outlook page and Getting started guide (2026-11-05). Paid toggle per project, and holidays counted in the All projects totals (2026-11-16). Leave page for holidays, bank holidays and bonus days (2026-12-08). Last updated 2026-12-08.
+**Status:** v2 ribbon, timeline and review panel built (2026-10-13). Minimise, per-day project totals in review, and autostart added (2026-10-20). Ribbon reserves its screen space and can be dragged to any monitor edge (2026-10-21). Outlook sync working through classic Outlook (2026-10-22); Microsoft Graph route built but waiting on IT admin consent. Themes, fuller Settings and a multi-purpose tracker chart added (2026-10-27). End of day locked to the 8h mark, with a hollow node marking the mark, and Break projects that count like lunch (2026-11-02). Autostart on wake and unlock (2026-11-03). Minimise from the screen corner and edge; tracker bar view and all-projects view; overlapping meetings, Connect to Outlook page and Getting started guide (2026-11-05). Paid toggle per project, and holidays counted in the All projects totals (2026-11-16). Leave page for holidays, bank holidays and bonus days (2026-12-08). Full-day briefcase for work travel and works dos; holidays drawn as a yellow fill in review (2026-12-09). Last updated 2026-12-09.
 
 This file is the source of truth for what ModeSwitch is meant to do. Read it before changing the code. When a decision is made or a preference stated, record it here (section 11) in the same change as the code.
 
@@ -45,13 +45,14 @@ What changes in v2 **[decided]**: the UI becomes a vertical ribbon with a dragga
 - **R8a [assumed]** The nearest edge is whichever side of the monitor under the cursor the cursor is on. A highlighted outline shows where it will land while dragging. The chosen monitor and edge are remembered (`dock_screen`, `dock_edge` settings); if that monitor is not connected, it docks on the main screen and moves back when the monitor returns. It cannot be dragged while minimised, because the header is hidden. The minimise arrow points toward the edge.
 - **R3 [decided]** Top-left: a small house-icon button toggling "working from home" for the day (section 6).
 - **R3a [decided]** Beside it, a small sandwich-icon button toggling lunch on or off for the day (T21b). The icon is a sandwich wedge drawn from Patrick's reference picture: a peach triangle of bread on top, then the crust, lettuce, a sliver of filling with tomato on the right, and the bottom slice.
+- **R3b [decided]** Beside the sandwich, a briefcase-icon button marking the day as a **full day** (D5c). **[assumed]** To fit three icons, the ribbon's header icons are 22px and the date is shortened to `Wed 09`, with the full date on hover.
 - **R4 [decided]** Main area: the day timeline (section 4).
 - **R5 [decided]** Below the timeline: the project summary (section 7).
 - **R6 [decided]** Very bottom: a Review button (section 8), with an arrow pointing the way the review panel opens (`◀ Review` when docked on the right, `Review ▶` on the left).
 - **R7 [decided]** A minimise button collapses the ribbon to just the slider's width, still docked up the right edge. Clicking anywhere on the slider expands it again.
 - **R7a [decided]** The minimise button is a small arrow at the top right, beside the date, pointing into the screen edge: `→` when docked on the right, `←` on the left. **[assumed]** Collapsed, the ribbon is 24px wide and shows sections, meetings, nodes and the now-line, with no text or boxes; hover tooltips still work, but nothing can be edited. Collapsing closes the review panel, and opening Review from the tray expands the ribbon. The collapsed state is remembered across restarts (`ribbon_collapsed` setting).
 - **R7b [decided]** The minimise button works all the way up to the top corner of the screen, so it can be hit by throwing the mouse into the corner. The outermost column of pixels down the screen edge also minimises the ribbon when clicked. **[assumed]** The corner area is the button stretched up to the ribbon's top and out to its edge. The edge column toggles, so it also expands a minimised ribbon; while minimised, a click anywhere on the ribbon expands it. Docked on the left, the button stays at the top right (R7a), so its corner area is the ribbon's top-right corner, not the screen's; the edge column still works.
-- **R9 [decided]** Every button and setting shows a short explanation of what it does when the mouse rests on it for a moment. **[assumed]** Qt's standard tooltip delay (about 0.7 s). **[decided]** The house button's tip is "Working From Home (Commute Toggle)" and the sandwich's is "Lunch Toggle". **[assumed]** The sun button describes its current state and what clicking will do; colour swatches show the colour's hex code.
+- **R9 [decided]** Every button and setting shows a short explanation of what it does when the mouse rests on it for a moment. **[assumed]** Qt's standard tooltip delay (about 0.7 s). **[decided]** The house button's tip is "Working From Home (Commute Toggle)" and the sandwich's is "Lunch Toggle". **[assumed]** The briefcase button describes its current state and what clicking will do; colour swatches show the colour's hex code.
 
 Layout sketch (not to scale):
 
@@ -158,6 +159,7 @@ Layout sketch (not to scale):
 - **D5 [decided]** Leaving earlier or later than the 8-hour target is tracked as credits: credit = time worked − 8h, positive or negative.
 - **D5a [decided]** The working-day length is set in Settings: one length for every day ("Same length every day", 8h by default), or, with that unticked, a length for each working day. A day's credit, its computed end time (D2) and the credit chart (V9a) all use that day's own length. **[assumed]** Changing the lengths re-reckons past days' credit too. It does not move past days' end times. Today's end moves only if it is locked (D2b).
 - **D5b [assumed]** Leave (section 14) comes off the day's length: a part day of 4h makes an 8h day a 4h day, so the 8h mark, the credit and the tracker all follow it. A full day off has nothing to work, so anything logged on it is credit. Like D5a, past days' end times are not moved; today's end moves if it is locked.
+- **D5c [decided]** A day marked with the briefcase (R3b), for work travel or a works do, counts as **at least** a full day, so hours spent travelling never leave Patrick owing time. Real work past the day's length still earns credit. The sections stay as logged, so project tracking is unchanged. **[assumed]** Counted time = the larger of time worked (D6, so commute still does not count) and the day's length (D5a, less any leave, D5b). Credit and the credit chart use the counted time. While it is under the day's length the ribbon reads "full day" instead of time left; past it, the overtime as usual. A review day's total shows the counted time, with the time actually worked on hover. Stored as a `full_day` column on days.
 - **D6 [decided]** Time worked = end − start − lunch − breaks. Commute does not count as work. Breaks are time on a project that does not count as work (P10).
 - **D7 [decided]** Credits are tracked as a running balance on a chart in the review panel (V9a). The ribbon still shows today's time left, or today's credit once the end is real.
 
@@ -200,6 +202,7 @@ How on/off times are detected **[assumed]**:
 ## 8. Review panel
 
 - **V1 [decided]** The Review button expands the window, or opens a pop-out, to the **left** of the ribbon. **[assumed]** When the ribbon is docked on a left edge, it opens to the right instead. Days still run oldest to newest, left to right.
+- **V1a [decided]** The review panel is not kept on top: clicking another window brings that window in front of it. **[assumed]** The ribbon stays on top. If another app has been clicked since the panel was last used, the Review button brings the panel back to the front instead of closing it; otherwise it closes it as before.
 - **V2 [decided]** It shows the day sliders for this week, last week and the two weeks before that (four weeks; V2b condenses the older ones), **past days only**. Today is left out, because it is already on the ribbon.
 - **V2a [decided]** Each week is set apart by a thin line between one week's last day and the next week's Monday, and by its background, which gets a step darker (light theme) or lighter (dark theme) for each week back. **[assumed]** The newest week is plain. The step is the theme's "Last week's shading" colour, so a custom theme can change it.
 - **V2b [decided]** Older weeks are condensed. The newest week shown keeps full-width days. One other week, last week by default, has narrower days: node times, code boxes, the day's total and per-project totals, but no durations or space for hover titles. The rest are just the slider, with no annotations, and narrower still. **[decided]** Each slider-only week has a small **+** at the bottom, where the totals would be; clicking it shows that week narrow and returns the previously narrow week to slider only. The newest week is not affected. **[assumed]**
@@ -229,16 +232,21 @@ How on/off times are detected **[assumed]**:
   - For a project, lunch or commute, the dashed line is the time spent each day in that thing's colour, and the headline is the total and the average per day.
   - Lunch also shows the usual lunch length as the solid line; commute and projects have no solid line.
   - The choice is remembered (`chart_series` setting).
+  - **[decided]** The list is in alphabetical order. **[assumed]** The overall views (All projects, Commute, Credit, Lunch) come first, then the projects by code and name.
 - **V9c [decided]** The chart can switch between a line and a bar chart. **[assumed]** A second dropdown beside Track picks Line or Bars. Bars start from zero and are credit- or debit-coloured (Credit) or in the thing's colour; the nominal line is drawn over them. Remembered (`chart_style`).
 - **V9d [decided]** Track has an **All projects** view: every project together, as stacked bars or pies, summarised by week, fortnight, month or all time (an average day). **[assumed]**
   - It covers every logged day before today, not just the columns shown. Lunch and commute are left out, and so are unpaid projects such as Break (P11). Unassigned time is included.
+  - **[decided]** On a full day (D5c) short of its length, the time it is topped up by counts as **OW** (Other Way, the code for work not on a particular project). **[assumed]** If OW has been deleted, it shows as Unassigned.
   - **[decided]** Holiday time is included in the totals, so a week with a holiday is not counted short. **[assumed]** A full day off on a working day (holiday or bank holiday, section 14) counts as that day's working length (D5a), shown as a gold **Holiday** segment or slice, and counts as a day for the all-time average. A part day adds its hours off to whatever was logged that day. Days off on non-working days are not counted. The note top right says how many days had time off.
   - Week, fortnight and month show each period's total; all time shows an average day (total ÷ days logged). The newest fortnight is this week and last week.
   - **[decided]** The "a week on average" headline must not be skewed by part weeks, such as this week so far. **[assumed]** Each period counts as the share of its working days that were logged (holidays included), so a week and a day on a Mon–Thu week is 1¼ weeks. Days logged outside the working days add their time but not to the share. Unlogged working days inside a period are treated as missing, not as zero. Hovering a part period says how many of its working days were logged. The same applies to fortnights and months.
   - Bars: one stack per period, the biggest project overall at the foot. Pies: one per period, as many of the newest as fit. Empty periods between logged ones show as gaps.
   - A legend on the right lists the projects; hovering a segment or slice gives its time, share and average a day.
   - The style and period are remembered (`chart_mix_style`, `chart_period`).
-- **V8 [assumed]** The v1 "Holiday" marking for a day moves into the review panel. **[decided]** Its button on each day is a small sun icon, gold when the day is a holiday. **[decided]** The sun is mainly an indicator of the leave page (section 14): it is gold when the day has any time off. Clicking a gold sun asks "are you sure" before cancelling the time off; clicking a grey one books the day as a full-day holiday straight away. **[assumed]** A full day off hides the timeline and shows "Holiday"; a part day keeps the timeline. The sun's tooltip says what kind of day off it is and how long. A day booked from the sun gets a booking of its own, booked today, with the bonus ticked by the usual rule (L6).
+- **V8 [decided]** Days off show on the review panel as a **yellow background fill** over the standard 8 hours. The sun button that used to sit on each day was removed to make room for the briefcase (R3b); days off are booked and cancelled on the leave page (section 14). **[assumed]**
+  - A full day off is filled from the usual start (08:30) for the day's length (D5a), labelled "Holiday" (or "Bank holiday", in its darker yellow). Its timeline is not shown, as before, and it cannot be edited.
+  - A part day keeps its timeline, with its hours off filled beside the time logged: before it if work started after midday, otherwise after it. A part day with nothing logged still offers Add day.
+  - The fill is behind meetings and sections, across the column, and counts toward the shared time scale (V6). Hovering it gives the kind and length.
 - **V11 [decided]** A **☀ Leave** button under the project table, beside "+ Add project", opens the leave page (section 14).
 - **V9 [decided]** Settings opens from the tray menu and from the review panel. It holds:
   - **Getting started:** Connect to Outlook (O3e) and a short guide to ModeSwitch (V10).
@@ -281,6 +289,9 @@ Newest first. Add a line whenever a decision is made or an open question is answ
 
 | Date | Decision |
 |---|---|
+| 2026-12-09 | The tracker's Track list is in alphabetical order (V9b). |
+| 2026-12-09 | A briefcase beside the sandwich marks a day of work travel or a works do as a full day: it counts as at least the day's length, so travelling never costs credit, but real work past it still earns it. The time it tops up counts as OW in the All projects totals (R3b, D5c, V9d). Days off show in review as a yellow fill over the standard 8 hours, and the sun button on each day is gone (V8). |
+| 2026-12-09 | The review panel is no longer always on top, so other windows can be clicked in front of it (V1a). The ✕ in the leave page's holiday list turns dark red on hover (L6). |
 | 2026-12-08 | Hovering the calendar greys out the header's month names except the one under the mouse; the dots stay as they are (L3). |
 | 2026-12-08 | The holiday list never scrolls: sized for a full allowance day by day (24 lines), with shorter rows. The calendar stretches to match, and the view toggle moves to the bottom beside Close (L3, L6). |
 | 2026-12-08 | The holiday list has a three-way toggle: as booked (with an empty line per day left to book), days, or blocks of adjacent days across weekends. Copying follows the chosen view. Hovering a day on the calendar highlights its lines in the list, as well as the other way round (L6, L8). |
@@ -356,7 +367,7 @@ Newest first. Add a line whenever a decision is made or an open question is answ
 | `modeswitch/db/schema.py`, `models.py` | SQLite tables and CRUD helpers |
 | `modeswitch/widgets/day_timeline.py` | The vertical timeline widget: painting and all mouse interaction. Used by both the ribbon and the review panel |
 | `modeswitch/widgets/house_button.py` | The WFH toggle |
-| `modeswitch/widgets/icon_buttons.py` | The holiday (sun) and lunch (sandwich) toggles |
+| `modeswitch/widgets/icon_buttons.py` | The lunch (sandwich) and full day (briefcase) toggles |
 | `modeswitch/widgets/time_input.py` | Shorthand time parsing (`930` → `09:30`), from v1 |
 | `modeswitch/windows/ribbon.py` | The ribbon window: docking, dragging to another edge, minimise, heartbeat, summary and time-left readouts |
 | `modeswitch/windows/review_panel.py` | Review panel: day columns grouped by week, projects table (with Lunch and Commute, and expandable subtasks), tracker chart |
@@ -388,7 +399,7 @@ Newest first. Add a line whenever a decision is made or an open question is answ
 
 - Database: `%LOCALAPPDATA%\ModeSwitch\modeswitch.db`. Set the `MODESWITCH_DB` environment variable to point the app at a different file for testing.
 - `projects`: `code`, `name`, `color`, `last_used`, `counts_as_work` (P10), `is_paid` (P11).
-- `days`: date, `in_time` / `out_time` (start and end of work, excluding commute), `in_source` (manual / detected), `out_source` (manual / detected / computed), `wfh`, `last_seen`, `is_holiday` (no longer read; see L9).
+- `days`: date, `in_time` / `out_time` (start and end of work, excluding commute), `in_source` (manual / detected), `out_source` (manual / detected / computed), `wfh`, `last_seen`, `full_day` (D5c), `is_holiday` (no longer read; see L9).
 - `leave_days`: one row per day off — `date` (unique), `kind` (holiday / bank), `minutes` (NULL for a full day), `booking_id` (holidays only).
 - `leave_bookings`: `booked_on`, `bonus`. Deleting a booking deletes its days.
 - `time_blocks`: one row per section — `kind` (work / lunch / commute), start, end, nullable `project_id`, nullable `subtask_id`, `title`, `title_manual`. The old `category` column (A–D) is left in place but no longer used; `title_manual` is only set on titles typed before Set title was removed. A day's rows are replaced as a set on every save.
@@ -415,7 +426,7 @@ Newest first. Add a line whenever a decision is made or an open question is answ
     "More…" opens the full Windows colour dialog.
   - **Starting point.** A custom theme starts as a copy of the dark or light preset, with a button to start again from either. The theme editor also shows the readability of text on the background.
 - **C4 [assumed]** The same picker is used for project colours and the Lunch and Commute colours. Those belong to the projects, not the theme, so they stay the same across themes.
-- **C5 [assumed]** Changing the theme applies at once, with no restart. The house, sun and sandwich icons keep their own "on" colours in every theme.
+- **C5 [assumed]** Changing the theme applies at once, with no restart. The house, sandwich and briefcase icons keep their own "on" colours in every theme.
 
 ## 14. Leave
 
@@ -443,6 +454,7 @@ Newest first. Add a line whenever a decision is made or an open question is answ
   - The **Holidays** list (once Bookings) takes the space below the summary. **[decided]** A three-way toggle above it lists holidays **As booked**, as single **Days**, or in **Blocks** of adjacent days (joined across weekends). As booked has empty lines at the bottom, one for each day left to book. The Days column is hidden in the Days view. **[assumed]**
     - As booked: one line per booking, with its bonus tick (to change it later) and ✕ to cancel the booking. Empty lines are the remaining days rounded up.
     - Days: one line per day, a part day with its hours. Blocks: full days joined across non-working days and bank holidays, part days alone. Neither has a bonus column, as the bonus belongs to a booking; ✕ cancels that line's days.
+    - **[decided]** The ✕ turns dark red (`#a01010`) when the mouse is over it.
     - Cancelling asks first. A booking left with no days is removed. Bank holidays are not listed. The view is remembered (`leave_view`).
     - **[decided]** The list never scrolls. It is as tall as the Days view of a full allowance (entitlement plus the bonus limit: 24 lines for 20 + 4), with rows squashed to about 80% (24px) so the page grows only about 10%. The calendar stretches to the same height. The view toggle sits at the bottom of the page, beside Close. **[assumed]** If there are ever more lines than that (many part days), the list grows to show them all.
   - **[decided]** Hovering a line in the list highlights its days on the calendar, and hovering a day on the calendar highlights the lines that hold it. **[assumed]** A soft light square behind the days, and a light band across the lines; the list scrolls to show them. Both clear when the mouse leaves.
