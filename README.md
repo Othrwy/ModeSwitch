@@ -14,6 +14,7 @@ ModeSwitch logs which project your attention is on through the working day, so y
 - **Review panel.** The last four weeks, all editable, with a tracker chart: credit, one project, or all projects by week, fortnight, month or an average day.
 - **Leave.** A year of dots to book holidays (full or part days) and bank holidays, with what is taken and left, bonus days for booking a month ahead, and the dates copied ready to paste into Teams or an email.
 - Docks to any monitor edge and keeps that strip to itself. Minimises to a thin slider.
+- **Pomodoro** timer from the tomato at the top right, shown as a thin bar down the screen edge.
 
 ## Install
 

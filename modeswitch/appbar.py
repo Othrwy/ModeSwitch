@@ -66,10 +66,30 @@ def monitor_rects(x: int, y: int) -> tuple[Rect, Rect]:
     return (m.left, m.top, m.right, m.bottom), (w.left, w.top, w.right, w.bottom)
 
 
+DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND = 33, 1
+DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE = 34, 0xFFFFFFFE
+
+
+def square_edges(hwnd: int) -> None:
+    """Windows 11 rounds a window's corners and draws a thin light border round it,
+    which shows against the dark pomodoro bar: turn both off. Windows 10 has neither
+    setting and ignores the calls."""
+    try:
+        dwm = ctypes.windll.dwmapi
+    except (AttributeError, OSError):
+        return
+    for attribute, value in ((DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND),
+                             (DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE)):
+        v = wintypes.DWORD(value)
+        dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), wintypes.DWORD(attribute),
+                                  ctypes.byref(v), ctypes.sizeof(v))
+
+
 class AppBar:
     def __init__(self, hwnd: int):
         self.hwnd = hwnd
         self.registered = False
+        square_edges(hwnd)
 
     def _data(self) -> APPBARDATA:
         abd = APPBARDATA()

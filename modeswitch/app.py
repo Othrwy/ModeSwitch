@@ -146,6 +146,9 @@ class App:
 
         self._tray = self._build_tray()
         self._tray.show()
+        self.ribbon.pomodoro.notify.connect(
+            lambda text: self._tray.showMessage("Pomodoro", text,
+                                                QSystemTrayIcon.MessageIcon.Information))
 
         self.calendar = CalendarSyncer(self.qapp)
         self.calendar.synced.connect(self.ribbon.on_meetings_synced)
