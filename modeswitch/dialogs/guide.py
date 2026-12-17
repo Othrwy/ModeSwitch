@@ -56,8 +56,10 @@ against. They are not the log; what you actually spent the time on is.</p>
       what is taken and left and the bonus days earned for booking ahead, and copy
       the dates to share.</li>
   <li>Docks to the left or right edge of any monitor and keeps that strip to itself.
-      Minimises to a thin slider: click the top corner or the very edge of the
-      screen.</li>
+      Minimises to a thin slider: click the very edge of the screen.</li>
+  <li><b>Pomodoro</b> (the tomato, top right, or throw the mouse into the corner): a
+      focus timer shown as a thin bar down the screen edge. Right-click it for
+      settings.</li>
   <li>Dark, light or your own colours.</li>
 </ul>
 

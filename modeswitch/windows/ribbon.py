@@ -5,9 +5,12 @@ RibbonWindow — the narrow always-on-top strip down the left or right edge of a
   • time left / credit
   • time per project
   • Review button
-The minimise button collapses it to just the slider; clicking the slider expands it.
-The button reaches right up into the top corner, and the outermost column of pixels
-down the screen edge toggles it too, so it can be hit by throwing the mouse there.
+Clicking the outermost column of pixels down the screen edge collapses it to just
+the slider; clicking the slider expands it again.
+
+Top right of the header is the pomodoro tomato. It reaches right up into the top
+corner, so it can be hit by throwing the mouse there. While the timer runs, a thin bar
+down the outer edge shows its progress and the ribbon widens to make room for it.
 
 It registers as a Windows app bar, so it reserves its strip of the screen and other
 windows snap to it rather than sliding underneath. Drag the header to move it to
@@ -24,7 +27,7 @@ from PyQt6.QtCore import Qt, QTimer, QRect, QPoint, QEvent
 from PyQt6.QtGui import QFont, QScreen
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
-    QToolButton, QRubberBand
+    QRubberBand
 )
 
 from modeswitch import days
@@ -33,11 +36,13 @@ from modeswitch.appbar import (
     AppBar, monitor_rects, CALLBACK_MSG, TASKBAR_CREATED_MSG, ABN_POSCHANGED, ABN_FULLSCREENAPP,
 )
 from modeswitch.db import models
+from modeswitch.pomodoro import Pomodoro
 from modeswitch.system_times import first_on_time
 from modeswitch.timeutil import fmt_duration, fmt_signed, now_min, to_hhmm
 from modeswitch.widgets.day_timeline import DayTimeline, RIBBON_WIDTH, COMPACT_WIDTH
 from modeswitch.widgets.house_button import HouseButton
 from modeswitch.widgets.icon_buttons import BriefcaseButton, SandwichButton
+from modeswitch.widgets.pomodoro import BAR_WIDTH, PomodoroBar, PomodoroPopup, TomatoButton
 
 
 def summary_text(timeline: DayTimeline, subtasks: bool = True) -> str:
@@ -93,6 +98,9 @@ class RibbonWindow(QWidget):
         self._drag_start = QPoint()
         self._dragging = False
         self._drop_preview = QRubberBand(QRubberBand.Shape.Rectangle)
+        self.pomodoro = Pomodoro(self)
+        self._pomodoro_popup: Optional[PomodoroPopup] = None
+        self._bar_shown = None
 
         self._build_ui()
         # Clicks on the outermost pixel column are caught on the native window, before
@@ -113,9 +121,17 @@ class RibbonWindow(QWidget):
     # UI construction
     # ------------------------------------------------------------------
     def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
+        # The pomodoro bar runs the full height down the outer edge, beside everything else
+        self._outer = QHBoxLayout(self)
+        self._outer.setSpacing(0)
+        self._outer.setContentsMargins(0, 0, 0, 0)
+        root = QVBoxLayout()
         root.setSpacing(4)
         root.setContentsMargins(0, 6, 0, 6)
+        self._outer.addLayout(root)
+        self._pomodoro_bar = PomodoroBar(self.pomodoro)
+        self._outer.addWidget(self._pomodoro_bar)
+        self.pomodoro.changed.connect(self._on_pomodoro_changed)
 
         self._header = QWidget()
         self._header.setCursor(Qt.CursorShape.OpenHandCursor)
@@ -138,12 +154,9 @@ class RibbonWindow(QWidget):
         self._date_label.setProperty("role", "muted")
         self._date_label.setStyleSheet("font-size: 11px;")
         header.addWidget(self._date_label, stretch=1)
-        self._collapse_btn = QToolButton()
-        self._collapse_btn.setFixedSize(20, 20)
-        self._collapse_btn.setCursor(Qt.CursorShape.ArrowCursor)
-        self._collapse_btn.setToolTip("Minimise to just the slider. Click the slider to expand it again")
-        self._collapse_btn.clicked.connect(lambda: self.set_collapsed(True))
-        header.addWidget(self._collapse_btn)
+        self._tomato = TomatoButton(self.pomodoro, size=20)
+        self._tomato.menu_requested.connect(self._show_pomodoro_popup)
+        header.addWidget(self._tomato)
         root.addWidget(self._header)
 
         self.timeline = DayTimeline()
@@ -196,8 +209,14 @@ class RibbonWindow(QWidget):
         """Dock to the chosen edge of the chosen monitor, full height, reserving the space."""
         width = COMPACT_WIDTH if self._collapsed else RIBBON_WIDTH
         edge = self.dock_edge()
+        self._bar_shown = self.pomodoro.active
+        self._pomodoro_bar.setVisible(self._bar_shown)
+        if self._bar_shown:
+            width += BAR_WIDTH
+        # The bar sits on the screen-edge side
+        self._outer.removeWidget(self._pomodoro_bar)
+        self._outer.insertWidget(0 if edge == "left" else 1, self._pomodoro_bar)
         self._review_btn.setText("◀  Review" if edge == "right" else "Review  ▶")
-        self._collapse_btn.setText("→" if edge == "right" else "←")   # into the screen edge
         self.timeline.set_edge(edge)
         self.setFixedWidth(width)
         if not self.isVisible():
@@ -241,20 +260,27 @@ class RibbonWindow(QWidget):
         return x < 1 if self.dock_edge() == "left" else x >= self.width() - 1
 
     def _corner_rect(self) -> QRect:
-        """The minimise button stretched up and out to the ribbon's top corner, so a
-        click anywhere in the margin around it still counts."""
-        top_left = self._collapse_btn.mapTo(self, QPoint(0, 0))
+        """The tomato stretched up and out to the ribbon's top-right corner, so a click
+        anywhere in the margin around it still counts. Empty while collapsed."""
+        if self._collapsed:
+            return QRect()
+        top_left = self._tomato.mapTo(self, QPoint(0, 0))
         return QRect(QPoint(top_left.x(), 0),
-                     QPoint(self.width() - 1, top_left.y() + self._collapse_btn.height() - 1))
+                     QPoint(self.width() - 1, top_left.y() + self._tomato.height() - 1))
+
+    def _corner_click(self, button: Qt.MouseButton) -> None:
+        if button == Qt.MouseButton.LeftButton:
+            self.pomodoro.click()
+        elif button == Qt.MouseButton.RightButton:
+            self._show_pomodoro_popup()
 
     def mousePressEvent(self, event):
-        # Only the margins above and below the header and timeline land here
-        if event.button() != Qt.MouseButton.LeftButton:
-            return
-        if self._collapsed:
+        # Only the margins above and below the header and timeline, and the pomodoro
+        # bar, land here
+        if self._corner_rect().contains(event.position().toPoint()):
+            self._corner_click(event.button())
+        elif event.button() == Qt.MouseButton.LeftButton and self._collapsed:
             self.set_collapsed(False)
-        elif self._corner_rect().contains(event.position().toPoint()):
-            self.set_collapsed(True)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -295,18 +321,24 @@ class RibbonWindow(QWidget):
     def eventFilter(self, obj, event):
         if obj is self.windowHandle():
             if (event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick)
-                    and event.button() == Qt.MouseButton.LeftButton
                     and self._on_screen_edge(event.position().x())):
-                self.set_collapsed(not self._collapsed)
-                return True
+                if self._corner_rect().contains(event.position().toPoint()):
+                    # Beside the tomato, the edge belongs to the tomato
+                    if event.type() == QEvent.Type.MouseButtonPress:
+                        self._corner_click(event.button())
+                    return True
+                if event.button() == Qt.MouseButton.LeftButton:
+                    self.set_collapsed(not self._collapsed)
+                    return True
             return False
         if obj is not self._header:
             return super().eventFilter(obj, event)
         kind = event.type()
+        if (kind == QEvent.Type.MouseButtonPress
+                and self._corner_rect().contains(self._header.mapTo(self, event.position().toPoint()))):
+            self._corner_click(event.button())   # the margin around the tomato
+            return True
         if kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
-            if self._corner_rect().contains(self._header.mapTo(self, event.position().toPoint())):
-                self.set_collapsed(True)   # the margin beside the minimise button
-                return True
             self._drag_start = event.globalPosition().toPoint()
             self._drag_offset = self._drag_start - self.pos()
             return True
@@ -352,6 +384,18 @@ class RibbonWindow(QWidget):
             w.setVisible(not collapsed)
         self.timeline.set_compact(collapsed)
         self.place()
+
+    # ------------------------------------------------------------------
+    # Pomodoro timer
+    # ------------------------------------------------------------------
+    def _on_pomodoro_changed(self) -> None:
+        if self.pomodoro.active != self._bar_shown:
+            self.place()   # widen for the bar, or give its space back
+
+    def _show_pomodoro_popup(self) -> None:
+        if self._pomodoro_popup is None:
+            self._pomodoro_popup = PomodoroPopup(self.pomodoro)
+        self._pomodoro_popup.show_beside(self.geometry(), self.dock_edge())
 
     # ------------------------------------------------------------------
     # Day initialisation
